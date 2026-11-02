@@ -2,15 +2,15 @@
 using System.Net;
 using RemoteKeys.Auth;
 using RemoteKeys.Input;
+using RemoteKeys.Settings;
 
 namespace RemoteKeys.Server;
 
-public static class WebSocketEndpoint
+internal static class WebSocketEndpoint
 {
-    public static void Map(WebApplication app, InputQueue queue, PairingService pairing)
+    public static void Map(WebApplication app, InputQueue queue, PairingService pairing, SessionRegistry registry)
     {
         var stopping = app.Lifetime.ApplicationStopping;
-        var registry = new SessionRegistry();
 
         app.Map("/ws", async context =>
         {
@@ -35,9 +35,12 @@ public static class WebSocketEndpoint
                 return;
             }
 
+            // 登録した端末の名前（ブラウザ名）に使う
+            var userAgent = context.Request.Headers.UserAgent.ToString();
+
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
-            var session = new ClientSession(socket, queue, pairing, registry);
+            var session = new ClientSession(socket, queue, pairing, registry, userAgent);
             await session.RunAsync(cts.Token);
         });
     }
@@ -76,6 +79,18 @@ internal sealed class SessionRegistry
     private readonly object _lock = new();
     private ClientSession? _current;
 
+    // 接続中の端末（トレイのメニューに表示する）。なければ null
+    public DeviceInfo? CurrentDevice
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _current?.Device;
+            }
+        }
+    }
+
     public async Task ActivateAsync(ClientSession session)
     {
         ClientSession? old;
@@ -90,7 +105,7 @@ internal sealed class SessionRegistry
         }
 
         Console.WriteLine("Replaced previous connection");
-        await old.KickAsync();
+        await old.KickAsync("replaced");
         // 古い接続の解放が待ち行列に入るまで待ってから、新しい接続の入力を受け付ける
         try
         {
@@ -99,6 +114,18 @@ internal sealed class SessionRegistry
         catch (TimeoutException)
         {
         }
+    }
+
+    // トレイからの切断。スマホは自動の再接続を止め、画面がもう一度表示されたときに再開する
+    public Task DisconnectCurrentAsync()
+    {
+        return KickCurrentAsync(null, "disconnected", "Disconnected from tray");
+    }
+
+    // 登録を消した端末がつながっていたら切る。スマホは持っているトークンを消して「未登録」になる
+    public Task DisconnectDeviceAsync(string hash)
+    {
+        return KickCurrentAsync(hash, "unauthorized", "Disconnected removed device");
     }
 
     public void Remove(ClientSession session)
@@ -110,5 +137,20 @@ internal sealed class SessionRegistry
                 _current = null;
             }
         }
+    }
+
+    private async Task KickCurrentAsync(string? hash, string message, string log)
+    {
+        ClientSession? target;
+        lock (_lock)
+        {
+            target = _current;
+        }
+        if (target is null || (hash is not null && target.Device?.Hash != hash))
+        {
+            return;
+        }
+        Console.WriteLine(log);
+        await target.KickAsync(message);
     }
 }

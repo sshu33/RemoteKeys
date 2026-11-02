@@ -85,7 +85,7 @@ export function createConnection({ pairCode = null, onStatus, onNumLock, beforeS
     });
   }
 
-  // 認証できないときと、別の画面に置き換えられたときは、自動の再接続を止める
+  // 認証できないとき、別の画面に置き換えられたとき、PCのトレイから切断されたときは、自動の再接続を止める
   function handleError(message) {
     if (message === "unauthorized") {
       // PCに登録がないトークンは、持っていても使えないので消す
@@ -93,7 +93,8 @@ export function createConnection({ pairCode = null, onStatus, onNumLock, beforeS
       stop("unpaired");
     } else if (message === "invalid code") {
       stop("invalidCode");
-    } else if (message === "replaced") {
+    } else if (message === "replaced" || message === "disconnected") {
+      // どちらも「未接続」と表示し、画面がもう一度表示されたときに再接続する
       stop("replaced");
     }
   }

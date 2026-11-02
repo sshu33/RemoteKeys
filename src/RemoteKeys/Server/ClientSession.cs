@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using RemoteKeys.Auth;
 using RemoteKeys.Input;
+using RemoteKeys.Settings;
 
 namespace RemoteKeys.Server;
 
@@ -19,6 +20,7 @@ internal sealed class ClientSession
     private readonly InputQueue _queue;
     private readonly PairingService _pairing;
     private readonly SessionRegistry _registry;
+    private readonly string _userAgent;
     private readonly InputState _state;
     private readonly InputMessageHandler _handler;
     private readonly byte[] _buffer = new byte[MaxMessageBytes];
@@ -27,12 +29,13 @@ internal sealed class ClientSession
     private readonly CancellationTokenSource _kickCts = new();
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public ClientSession(WebSocket socket, InputQueue queue, PairingService pairing, SessionRegistry registry)
+    public ClientSession(WebSocket socket, InputQueue queue, PairingService pairing, SessionRegistry registry, string userAgent)
     {
         _socket = socket;
         _queue = queue;
         _pairing = pairing;
         _registry = registry;
+        _userAgent = userAgent;
         _state = new InputState(queue);
         _handler = new InputMessageHandler(queue, _state);
     }
@@ -40,12 +43,16 @@ internal sealed class ClientSession
     // 切断の後始末（解放を待ち行列に入れる）まで終わったら完了する
     public Task Completion => _completion.Task;
 
-    // 新しい接続に置き換えられたとき。スマホに知らせてから切る（スマホは自動の再接続を止める）
-    public async Task KickAsync()
+    // 認証が済んだ端末。認証の前は null
+    public DeviceInfo? Device { get; private set; }
+
+    // PC側から切るとき。スマホに理由（replaced／disconnected／unauthorized）を知らせてから切る
+    // スマホはどれを受けても自動の再接続を止める
+    public async Task KickAsync(string message)
     {
         try
         {
-            await SendErrorAsync("replaced").WaitAsync(CloseTimeout);
+            await SendErrorAsync(message).WaitAsync(CloseTimeout);
         }
         catch (Exception e) when (e is WebSocketException or ObjectDisposedException
                                     or InvalidOperationException or TimeoutException)
@@ -88,7 +95,7 @@ internal sealed class ClientSession
         }
         catch (OperationCanceledException)
         {
-            // 3秒間受信なし、置き換え、またはアプリの終了
+            // 3秒間受信なし、PC側からの切断、またはアプリの終了
         }
         catch (WebSocketException)
         {
@@ -128,16 +135,18 @@ internal sealed class ClientSession
                 var (type, value) = ReadAuthMessage(text);
                 if (type == "hello")
                 {
-                    if (value is null || !_pairing.IsValidToken(value))
+                    var device = value is null ? null : _pairing.FindDevice(value);
+                    if (device is null)
                     {
                         return await RejectAsync("unauthorized", "token");
                     }
+                    Device = device;
                     await SendAsync(new { type = "welcome", name = Environment.MachineName });
                     return true;
                 }
                 if (type == "pair")
                 {
-                    var newToken = value is null ? null : _pairing.TryPair(value);
+                    var newToken = value is null ? null : _pairing.TryPair(value, PairingService.BrowserName(_userAgent));
                     if (newToken is null)
                     {
                         return await RejectAsync("invalid code", "pairing code");
