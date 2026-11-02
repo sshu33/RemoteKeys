@@ -1,17 +1,24 @@
 // File: src/RemoteKeys/wwwroot/js/settings.js
-// 設定画面の設定（仕様8.9）。正本はPC側の settings.json。
+// 設定画面と見た目の画面の設定（仕様8.9）。正本はPC側の settings.json。
 // PCから届いた値をこのブラウザにも覚えておき、ページを開いてからつながるまでの間もその設定で表示する
 const CACHE_KEY = "remotekeys.settings";
 const VIBRATE_MS = 10;
 const UNPAIR_CONFIRM_MS = 3000;
 
-// 範囲はPC側の PhoneSettings と合わせる
-const ACCENTS = ["mono", "sage", "terracotta", "amber", "indigo"];
-const DEFAULTS = { sensitivity: 2.0, scrollSpeed: 1.0, vibrate: true, accent: "sage" };
+// パネルのID（keyboard.js の showPanel に渡す）
+export const SETTINGS = "settings";
+export const APPEARANCE = "appearance";
+
+// 範囲はPC側の PhoneSettings と合わせる。並びは見た目の画面の並び（2行×5個）
+const ACCENTS = [
+  "mono", "sage", "terracotta", "amber", "indigo",
+  "rose", "slate", "olive", "teal", "mauve",
+];
+const DEFAULTS = { sensitivity: 2.0, scrollSpeed: 1.0, vibrate: true, accent: "sage", dark: true };
 const RANGES = { sensitivity: [1.0, 4.0], scrollSpeed: [0.5, 2.0] };
 
 let current = normalize(loadCache());
-applyAccent();
+applyLook();
 
 function loadCache() {
   try {
@@ -35,11 +42,15 @@ function normalize(v) {
     scrollSpeed: clampValue(values.scrollSpeed, RANGES.scrollSpeed, DEFAULTS.scrollSpeed),
     vibrate: typeof values.vibrate === "boolean" ? values.vibrate : DEFAULTS.vibrate,
     accent: ACCENTS.includes(values.accent) ? values.accent : DEFAULTS.accent,
+    dark: typeof values.dark === "boolean" ? values.dark : DEFAULTS.dark,
   };
 }
 
-function applyAccent() {
-  document.documentElement.dataset.accent = current.accent;
+// アクセント色とダークモードを画面全体に反映する（style.css の data-accent と data-theme）
+function applyLook() {
+  const root = document.documentElement;
+  root.dataset.accent = current.accent;
+  root.dataset.theme = current.dark ? "dark" : "light";
 }
 
 function div(className, text = "") {
@@ -58,21 +69,30 @@ export function vibrate() {
   if (current.vibrate && navigator.vibrate) navigator.vibrate(VIBRATE_MS);
 }
 
-// save(values)：PCに保存する。unpair()：このブラウザの登録を解除する
-export function createSettingsPanel({ panelsEl, save, unpair }) {
-  const el = div("panel settings");
-  el.hidden = true;
+// save(values)：PCに保存する。unpair()：このブラウザの登録を解除する。openAppearance()：見た目の画面を開く
+export function createSettingsPanel({ panelsEl, save, unpair, openAppearance }) {
+  const settingsEl = div("panel settings");
+  const lookEl = div("panel appearance");
+  settingsEl.hidden = true;
+  lookEl.hidden = true;
   let connected = false;
 
   const sliders = [
     createSlider("マウスの感度", "sensitivity", (v) => v.toFixed(1)),
     createSlider("スクロールの速さ", "scrollSpeed", (v) => `${v.toFixed(1)}倍`),
   ];
-  const accentRow = createAccentRow();
-  const vibrateRow = createVibrateRow();
+  const lookRow = createLookRow();
+  const vibrateRow = createSwitchRow("振動", "vibrate");
   const unpairRow = createUnpairRow();
-  el.append(...sliders.map((s) => s.row), accentRow.row, vibrateRow.row, unpairRow);
-  panelsEl.append(el);
+  settingsEl.append(...sliders.map((s) => s.row), lookRow.row, vibrateRow.row, unpairRow);
+
+  const darkRow = createSwitchRow("ダークモード", "dark");
+  const swatchGrid = createSwatchGrid();
+  lookEl.append(darkRow.row, swatchGrid.box);
+  panelsEl.append(settingsEl, lookEl);
+
+  // 未接続のときに操作できないもの（登録の解除以外のすべて）
+  const lockable = [...sliders.map((s) => s.row), lookRow.row, vibrateRow.row, darkRow.row, swatchGrid.box];
   render();
 
   function createRow(label) {
@@ -125,41 +145,58 @@ export function createSettingsPanel({ panelsEl, save, unpair }) {
     return { row, render: renderSlider };
   }
 
-  function createAccentRow() {
-    const row = createRow("アクセント色");
-    const box = div("swatches");
+  // 押すと外観の画面を開く。未接続のときは開けない（中の項目を変えられないため）
+  function createLookRow() {
+    const row = createRow("外観");
+    row.append(div("chevron", "›"));
+    row.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (!connected) return;
+      vibrate();
+      openAppearance();
+    });
+    // 今の色とダーク／ライトは画面の色でわかるので、行には表示しない
+    return { row, render: () => {} };
+  }
+
+  // オン／オフの行（振動、ダークモード）。行のどこを押しても切り替わる
+  function createSwitchRow(label, name) {
+    const row = createRow(label);
+    const sw = div("switch");
+    row.append(sw);
+    row.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (!connected) return;
+      change({ [name]: !current[name] });
+      // 振動をオンにしたときは、切り替えた後なので鳴る
+      vibrate();
+      save(current);
+    });
+    return { row, render: () => sw.classList.toggle("on", current[name]) };
+  }
+
+  // 色の一覧。選ぶとすぐに変わり、PCに保存する
+  function createSwatchGrid() {
+    const box = div("swatch-grid");
     const swatches = ACCENTS.map((id) => {
+      const cell = div("swatch-cell");
       const sw = div("swatch");
       sw.dataset.accent = id;
-      sw.addEventListener("pointerdown", (e) => {
+      cell.append(sw);
+      cell.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         if (!connected) return;
         vibrate();
         change({ accent: id });
         save(current);
       });
-      box.append(sw);
+      box.append(cell);
       return sw;
     });
-    row.append(box);
-    const renderAccent = () => {
+    const renderSwatches = () => {
       for (const sw of swatches) sw.classList.toggle("selected", sw.dataset.accent === current.accent);
     };
-    return { row, render: renderAccent };
-  }
-
-  function createVibrateRow() {
-    const row = createRow("振動");
-    const sw = div("switch");
-    row.append(sw);
-    row.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      if (!connected) return;
-      change({ vibrate: !current.vibrate });
-      vibrate();
-      save(current);
-    });
-    return { row, render: () => sw.classList.toggle("on", current.vibrate) };
+    return { box, render: renderSwatches };
   }
 
   // 誤って押したときのため、3秒以内にもう一度押したときだけ解除する。未接続のときも使える
@@ -190,17 +227,29 @@ export function createSettingsPanel({ panelsEl, save, unpair }) {
   // 画面の操作で変えたとき。保存はPCから値が届いたときに覚える
   function change(partial) {
     current = normalize({ ...current, ...partial });
-    applyAccent();
+    applyLook();
     render();
   }
 
   function render() {
     for (const s of sliders) s.render();
-    accentRow.render();
+    lookRow.render();
     vibrateRow.render();
-    for (const row of [...sliders.map((s) => s.row), accentRow.row, vibrateRow.row]) {
-      row.classList.toggle("disabled", !connected);
-    }
+    darkRow.render();
+    swatchGrid.render();
+    for (const el of lockable) el.classList.toggle("disabled", !connected);
+  }
+
+  // view は SETTINGS、APPEARANCE、または null（どちらも閉じる）
+  function setView(view) {
+    settingsEl.hidden = view !== SETTINGS;
+    lookEl.hidden = view !== APPEARANCE;
+  }
+
+  function getView() {
+    if (!settingsEl.hidden) return SETTINGS;
+    if (!lookEl.hidden) return APPEARANCE;
+    return null;
   }
 
   function setConnected(on) {
@@ -212,9 +261,9 @@ export function createSettingsPanel({ panelsEl, save, unpair }) {
   function applyFromPc(values) {
     current = normalize(values);
     localStorage.setItem(CACHE_KEY, JSON.stringify(current));
-    applyAccent();
+    applyLook();
     render();
   }
 
-  return { el, isOpen: () => !el.hidden, setConnected, applyFromPc };
+  return { setView, getView, setConnected, applyFromPc };
 }

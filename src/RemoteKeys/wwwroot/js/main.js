@@ -2,10 +2,8 @@
 import { createConnection } from "./connection.js";
 import { createKeyboard } from "./keyboard.js";
 import { LAYOUTS } from "./layouts.js";
-import { createSettingsPanel, vibrate } from "./settings.js";
+import { APPEARANCE, SETTINGS, createSettingsPanel, vibrate } from "./settings.js";
 import { createTouchpad } from "./touchpad.js";
-
-const SETTINGS = "settings";
 
 const dot = document.getElementById("status-dot");
 const statusText = document.getElementById("status-text");
@@ -51,6 +49,7 @@ const settings = createSettingsPanel({
   panelsEl,
   save: (values) => connection.saveSettings(values),
   unpair: () => connection.unpair(),
+  openAppearance: () => keyboard.showPanel(APPEARANCE),
 });
 
 // 設定画面を閉じたときに戻るパネル
@@ -63,10 +62,10 @@ const keyboard = createKeyboard({
   send: (message) => connection.sendInput(message),
   sendHold: (key) => connection.sendHold(key),
   onPanelChange: (id) => {
-    const open = id === SETTINGS;
-    settings.el.hidden = !open;
-    settingsToggle.classList.toggle("selected", open);
-    if (!open) lastPanel = id;
+    const view = id === SETTINGS || id === APPEARANCE ? id : null;
+    settings.setView(view);
+    settingsToggle.classList.toggle("selected", view !== null);
+    if (!view) lastPanel = id;
   },
 });
 
@@ -91,16 +90,20 @@ keyboardToggle.addEventListener("pointerdown", (e) => {
   setKeyboardHidden(!document.body.classList.contains("keyboard-hidden"));
 });
 
-// 設定画面はキーボードの場所に出す（タッチパッドで試しながら調整できるように）。もう一度押すと元のパネルに戻る
+// 設定画面はキーボードの場所に出す（タッチパッドで試しながら調整できるように）
+// 見た目の画面では設定画面に戻り、設定画面では元のパネルに戻る
 settingsToggle.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   vibrate();
-  if (settings.isOpen()) {
+  const view = settings.getView();
+  if (view === APPEARANCE) {
+    keyboard.showPanel(SETTINGS);
+  } else if (view === SETTINGS) {
     keyboard.showPanel(lastPanel);
-    return;
+  } else {
+    setKeyboardHidden(false);
+    keyboard.showPanel(SETTINGS);
   }
-  setKeyboardHidden(false);
-  keyboard.showPanel(SETTINGS);
 });
 
 document.addEventListener("contextmenu", (e) => e.preventDefault());

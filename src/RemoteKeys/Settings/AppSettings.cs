@@ -129,12 +129,17 @@ public sealed class DeviceInfo
 // スマホの設定画面の設定（仕様8.9）。範囲はスマホ側の settings.js と合わせる
 public sealed class PhoneSettings
 {
-    private static readonly string[] Accents = { "mono", "sage", "terracotta", "amber", "indigo" };
+    private static readonly string[] Accents =
+    {
+        "mono", "sage", "terracotta", "amber", "indigo", "rose", "slate", "olive", "teal", "mauve",
+    };
 
     public double Sensitivity { get; set; } = 2.0;
     public double ScrollSpeed { get; set; } = 1.0;
     public bool Vibrate { get; set; } = true;
     public string Accent { get; set; } = "sage";
+    // ダークモード。システムの設定には合わせず、ツールで切り替える
+    public bool Dark { get; set; } = true;
 
     public PhoneSettings Clone()
     {
@@ -157,7 +162,9 @@ public sealed class PhoneSettings
             || !values.TryGetProperty("scrollSpeed", out var scrollSpeed) || scrollSpeed.ValueKind != JsonValueKind.Number
             || !values.TryGetProperty("vibrate", out var vibrate)
             || vibrate.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
-            || !values.TryGetProperty("accent", out var accent) || accent.ValueKind != JsonValueKind.String)
+            || !values.TryGetProperty("accent", out var accent) || accent.ValueKind != JsonValueKind.String
+            || !values.TryGetProperty("dark", out var dark)
+            || dark.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {
             return null;
         }
@@ -168,6 +175,7 @@ public sealed class PhoneSettings
             ScrollSpeed = scrollSpeed.GetDouble(),
             Vibrate = vibrate.GetBoolean(),
             Accent = accent.GetString() ?? "",
+            Dark = dark.GetBoolean(),
         };
         result.Normalize();
         return result;
@@ -179,7 +187,14 @@ public sealed class PhoneSettings
         return new
         {
             type = "settings",
-            values = new { sensitivity = Sensitivity, scrollSpeed = ScrollSpeed, vibrate = Vibrate, accent = Accent },
+            values = new
+            {
+                sensitivity = Sensitivity,
+                scrollSpeed = ScrollSpeed,
+                vibrate = Vibrate,
+                accent = Accent,
+                dark = Dark,
+            },
         };
     }
 }

@@ -1,5 +1,6 @@
 /* File: src/RemoteKeys/wwwroot/css/style.css */
 :root {
+  color-scheme: light;
   --bg: #ffffff;
   --fg: #111111;
   --key: #f0f0f0;
@@ -14,36 +15,63 @@
   --grip: color-mix(in srgb, var(--accent) 45%, var(--bg));
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000000;
-    --fg: #f2f2f2;
-    --key: #1c1c1e;
-    --key-active: #3a3a3c;
-    --pad: color-mix(in srgb, var(--accent) 18%, var(--bg));
-    --pad-button: color-mix(in srgb, var(--accent) 30%, var(--bg));
-    --pad-active: color-mix(in srgb, var(--accent) 55%, var(--bg));
-    --grip: color-mix(in srgb, var(--accent) 50%, var(--bg));
-  }
+/* ダークモード。システムの設定には合わせず、設定の「ダークモード」で切り替える（settings.js） */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --fg: #f2f2f2;
+  --key: #1c1c1e;
+  --key-active: #3a3a3c;
+  --pad: color-mix(in srgb, var(--accent) 18%, var(--bg));
+  --pad-button: color-mix(in srgb, var(--accent) 30%, var(--bg));
+  --pad-active: color-mix(in srgb, var(--accent) 55%, var(--bg));
+  --grip: color-mix(in srgb, var(--accent) 50%, var(--bg));
 }
 
-/* アクセント色の候補（仕様8.9）。セージは上の初期値 */
-:root[data-accent="mono"] {
+/*
+  アクセント色の候補（仕様8.9）。画面全体（html）と、見た目の画面の色の丸の両方に使う。
+  色を足すときは、ここと settings.js の ACCENTS と PhoneSettings の Accents に足す
+*/
+[data-accent="mono"] {
   --accent: var(--fg);
   --on-accent: var(--bg);
 }
 
-:root[data-accent="terracotta"] {
+[data-accent="sage"] {
+  --accent: #7A9E7E;
+}
+
+[data-accent="terracotta"] {
   --accent: #C8714A;
 }
 
-:root[data-accent="amber"] {
+[data-accent="amber"] {
   --accent: #D4A24C;
   --on-accent: #1a1a1a;
 }
 
-:root[data-accent="indigo"] {
+[data-accent="indigo"] {
   --accent: #8A8FC9;
+}
+
+[data-accent="rose"] {
+  --accent: #B9848C;
+}
+
+[data-accent="slate"] {
+  --accent: #6F8FAF;
+}
+
+[data-accent="olive"] {
+  --accent: #8F9467;
+}
+
+[data-accent="teal"] {
+  --accent: #5E9A98;
+}
+
+[data-accent="mauve"] {
+  --accent: #A08AA8;
 }
 
 * {
@@ -113,7 +141,7 @@ body {
   color: var(--muted);
 }
 
-/* 設定を開いている間 */
+/* 設定画面か見た目の画面を開いている間 */
 .topbar-button.selected {
   color: var(--accent);
 }
@@ -314,7 +342,7 @@ body.keyboard-hidden .toolbar {
   color: var(--on-accent);
 }
 
-/* 設定画面（仕様8.9）。キーボードのパネルと同じ場所に、5行で並べる */
+/* 設定画面と見た目の画面（仕様8.9）。キーボードのパネルと同じ場所に出す */
 .setting-row {
   flex: 1;
   min-height: 0;
@@ -329,7 +357,8 @@ body.keyboard-hidden .toolbar {
 }
 
 /* 未接続のときは、登録の解除以外を操作できない */
-.setting-row.disabled {
+.setting-row.disabled,
+.swatch-grid.disabled {
   opacity: 0.4;
 }
 
@@ -381,40 +410,41 @@ body.keyboard-hidden .toolbar {
   background: var(--accent);
 }
 
-.swatches {
-  flex: 1;
-  display: flex;
-  justify-content: space-between;
+/* 設定画面の「外観」の行：押すと別の画面が開くことを示す */
+.chevron {
+  margin-left: auto;
+  font-size: 20px;
+  color: var(--muted);
 }
 
+/* 色の丸。色は data-accent から決まる（上のアクセント色の候補） */
 .swatch {
-  width: 28px;
-  height: 28px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
+  background: var(--accent);
 }
 
 .swatch.selected {
-  box-shadow: 0 0 0 2px var(--key), 0 0 0 4px var(--fg);
+  box-shadow: 0 0 0 3px var(--key), 0 0 0 5px var(--fg);
 }
 
-.swatch[data-accent="mono"] {
-  background: var(--fg);
+/* 見た目の画面の色の一覧（2行×5個）。マス全体を触れる範囲にする */
+.swatch-grid {
+  flex: 4;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  border-radius: 8px;
+  background: var(--key);
+  touch-action: none;
 }
 
-.swatch[data-accent="sage"] {
-  background: #7A9E7E;
-}
-
-.swatch[data-accent="terracotta"] {
-  background: #C8714A;
-}
-
-.swatch[data-accent="amber"] {
-  background: #D4A24C;
-}
-
-.swatch[data-accent="indigo"] {
-  background: #8A8FC9;
+.swatch-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .switch {
