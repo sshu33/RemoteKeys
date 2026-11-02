@@ -1,0 +1,19 @@
+# File: .gitignore
+
+# ビルドで作られるファイル
+bin/
+obj/
+publish/
+
+# Visual Studio / Rider の作業ファイル
+.vs/
+.idea/
+*.user
+*.suo
+
+# テストの結果
+TestResults/
+
+# Windowsが自動で作るファイル
+Thumbs.db
+desktop.ini
