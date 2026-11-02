@@ -5,7 +5,8 @@
   --key: #f0f0f0;
   --key-active: #d4d4d4;
   --muted: #8a8a8a;
-  --accent: #0a84ff;
+  --accent: #7A9E7E;
+  --on-accent: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -61,22 +62,72 @@ body {
   background: var(--accent);
 }
 
-.keyboard {
-  margin-top: auto;
+/* タッチパッドはステップ4で作る。今は場所だけ */
+.touchpad {
+  flex: 1;
+  margin: 0 6px 6px;
+  border: 1px solid var(--key);
+  border-radius: 12px;
+}
+
+.toolbar {
+  display: flex;
+  gap: 6px;
+  padding: 0 6px 6px;
+}
+
+.toolbar-gap {
+  flex: 0 0 6px;
+}
+
+.tool {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--key);
+  font-size: 14px;
+  touch-action: none;
+}
+
+.panel-tab {
+  color: var(--muted);
+}
+
+.panel-tab.selected {
+  color: var(--fg);
+  background: var(--key-active);
+}
+
+/* パネルを切り替えても高さが変わらないよう、5行分で固定する */
+.panels {
+  height: calc(5 * 50px + 4 * 6px);
+  margin: 0 6px 20px;
+}
+
+.panel {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 6px 20px;
+  height: 100%;
+}
+
+.panel[hidden] {
+  display: none;
 }
 
 .row {
+  flex: 1;
   display: flex;
   gap: 6px;
 }
 
 .key {
   flex: 1;
-  height: 58px;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -86,14 +137,28 @@ body {
   touch-action: none;
 }
 
-.key.wide {
-  flex: 3;
+.key.w15 {
+  flex: 1.5;
+}
+
+.key.space {
+  flex: 4;
 }
 
 .key.small {
   font-size: 14px;
 }
 
-.key.active {
+.key.active,
+.tool.active {
   background: var(--key-active);
+}
+
+.mod.once {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.mod.lock {
+  background: var(--accent);
+  color: var(--on-accent);
 }

@@ -35,7 +35,7 @@ internal sealed class ClientSession
 
     private readonly WebSocket _socket;
     private readonly InputQueue _queue;
-    private readonly InputState _state = new();
+    private readonly InputState _state;
     private readonly byte[] _buffer = new byte[MaxMessageBytes];
     private long _lastSeq;
 
@@ -43,6 +43,7 @@ internal sealed class ClientSession
     {
         _socket = socket;
         _queue = queue;
+        _state = new InputState(queue);
     }
 
     public async Task RunAsync(CancellationToken token)
@@ -74,7 +75,11 @@ internal sealed class ClientSession
         }
         finally
         {
-            _queue.Enqueue(_state.ReleaseAll);
+            _queue.Enqueue(() =>
+            {
+                _state.ReleaseAll();
+                _state.Dispose();
+            });
             _socket.Abort();
             Console.WriteLine("Disconnected");
         }
@@ -129,6 +134,9 @@ internal sealed class ClientSession
                 case "key":
                     await HandleKeyAsync(root);
                     break;
+                case "hold":
+                    await HandleHoldAsync(root);
+                    break;
                 case "releaseAll":
                     if (AcceptSeq(root))
                     {
@@ -172,6 +180,19 @@ internal sealed class ClientSession
         {
             _queue.Enqueue(() => _state.KeyUp(keyId));
         }
+    }
+
+    // hold には seq を付けない（仕様6.2）
+    private async Task HandleHoldAsync(JsonElement root)
+    {
+        var keyId = GetString(root, "key");
+        if (keyId is null || !KeyMap.Contains(keyId))
+        {
+            await SendErrorAsync("unknown key");
+            return;
+        }
+
+        _queue.Enqueue(() => _state.Hold(keyId));
     }
 
     private bool AcceptSeq(JsonElement root)

@@ -2,6 +2,7 @@
 const PING_INTERVAL_MS = 1000;
 const PONG_TIMEOUT_MS = 3000;
 const RECONNECT_DELAY_MS = 1000;
+const CONNECT_TIMEOUT_MS = 3000;
 
 export function createConnection(onStatusChange) {
   let socket = null;
@@ -13,7 +14,15 @@ export function createConnection(onStatusChange) {
     const ws = new WebSocket(`ws://${location.host}/ws`);
     socket = ws;
 
+    // 回線がないと接続の試みが止まったままになることがあるため、時間を区切ってやり直す
+    const connectTimer = setTimeout(() => {
+      if (ws !== socket || ws.readyState !== WebSocket.CONNECTING) return;
+      handleClosed();
+      ws.close();
+    }, CONNECT_TIMEOUT_MS);
+
     ws.addEventListener("open", () => {
+      clearTimeout(connectTimer);
       if (ws !== socket) return;
       seq = 0;
       lastPong = Date.now();
@@ -35,6 +44,7 @@ export function createConnection(onStatusChange) {
     });
 
     ws.addEventListener("close", () => {
+      clearTimeout(connectTimer);
       if (ws !== socket) return;
       handleClosed();
     });
@@ -74,5 +84,10 @@ export function createConnection(onStatusChange) {
     sendRaw({ ...message, seq });
   }
 
-  return { connect, sendInput };
+  // 長押し中の合図。seq は付けない（仕様6.2）
+  function sendHold(key) {
+    sendRaw({ type: "hold", key });
+  }
+
+  return { connect, sendInput, sendHold };
 }

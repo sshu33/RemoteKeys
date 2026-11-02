@@ -1,7 +1,7 @@
 // File: src/RemoteKeys/wwwroot/js/main.js
 import { createConnection } from "./connection.js";
 import { createKeyboard } from "./keyboard.js";
-import { STEP1_LAYOUT } from "./layouts.js";
+import { LAYOUTS } from "./layouts.js";
 
 const dot = document.getElementById("status-dot");
 const statusText = document.getElementById("status-text");
@@ -14,11 +14,13 @@ const connection = createConnection((connected) => {
   }
 });
 
-const keyboard = createKeyboard(
-  document.getElementById("keyboard"),
-  STEP1_LAYOUT,
-  (message) => connection.sendInput(message)
-);
+const keyboard = createKeyboard({
+  toolbarEl: document.getElementById("toolbar"),
+  panelsEl: document.getElementById("panels"),
+  layouts: LAYOUTS,
+  send: (message) => connection.sendInput(message),
+  sendHold: (key) => connection.sendHold(key),
+});
 
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
