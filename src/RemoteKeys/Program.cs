@@ -1,6 +1,9 @@
+// File: src/RemoteKeys/Program.cs
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using RemoteKeys.Input;
+using RemoteKeys.Server;
 
 namespace RemoteKeys;
 
@@ -10,15 +13,22 @@ public static class Program
 
     public static void Main(string[] args)
     {
+        var queue = new InputQueue();
+
         var builder = WebApplication.CreateBuilder(args);
         builder.WebHost.UseUrls($"http://0.0.0.0:{Port}");
 
         var app = builder.Build();
+        app.UseWebSockets();
         app.UseDefaultFiles();
         app.UseStaticFiles();
+        WebSocketEndpoint.Map(app, queue);
 
         app.Lifetime.ApplicationStarted.Register(PrintUrls);
         app.Run();
+
+        // 終了時：切断で積まれた解放を実行し終えてから終わる
+        queue.CompleteAndWait(TimeSpan.FromSeconds(2));
     }
 
     private static void PrintUrls()
