@@ -41,7 +41,7 @@ public sealed class InputState : IDisposable
             return;
         }
 
-        NativeInput.SendKey(key.ScanCode, key.Extended, keyUp: false);
+        NativeInput.SendKey(key, keyUp: false);
         _pressedKeys.Add(keyId);
 
         if (RepeatKeys.Contains(keyId))
@@ -78,7 +78,7 @@ public sealed class InputState : IDisposable
 
         if (KeyMap.TryGet(keyId, out var key))
         {
-            NativeInput.SendKey(key.ScanCode, key.Extended, keyUp: true);
+            NativeInput.SendKey(key, keyUp: true);
         }
     }
 
@@ -136,7 +136,7 @@ public sealed class InputState : IDisposable
 
         if (_repeatKey is not null && now >= _nextRepeatAt && KeyMap.TryGet(_repeatKey, out var key))
         {
-            NativeInput.SendKey(key.ScanCode, key.Extended, keyUp: false);
+            NativeInput.SendKey(key, keyUp: false);
             _nextRepeatAt += RepeatIntervalMs;
             if (_nextRepeatAt <= now)
             {

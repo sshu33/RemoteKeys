@@ -32,11 +32,14 @@ internal sealed class ClientSession
 {
     private const int MaxMessageBytes = 4096;
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan NumLockPollInterval = TimeSpan.FromMilliseconds(200);
 
     private readonly WebSocket _socket;
     private readonly InputQueue _queue;
     private readonly InputState _state;
     private readonly byte[] _buffer = new byte[MaxMessageBytes];
+    // WebSocketは同時に2つ送れないため、送信を1件ずつにする
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
     private long _lastSeq;
 
     public ClientSession(WebSocket socket, InputQueue queue)
@@ -49,6 +52,9 @@ internal sealed class ClientSession
     public async Task RunAsync(CancellationToken token)
     {
         Console.WriteLine("Connected");
+        using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        // ステップ5で認証を入れたら、認証が済んでから始める
+        var watch = WatchNumLockAsync(watchCts.Token);
         try
         {
             while (_socket.State == WebSocketState.Open)
@@ -75,13 +81,46 @@ internal sealed class ClientSession
         }
         finally
         {
+            watchCts.Cancel();
             _queue.Enqueue(() =>
             {
                 _state.ReleaseAll();
                 _state.Dispose();
             });
             _socket.Abort();
+            await watch;
             Console.WriteLine("Disconnected");
+        }
+    }
+
+    // PCのNumLockの状態を調べ、接続した直後と、変わったときにスマホへ知らせる
+    private async Task WatchNumLockAsync(CancellationToken token)
+    {
+        bool? last = null;
+        try
+        {
+            while (!token.IsCancellationRequested && _socket.State == WebSocketState.Open)
+            {
+                var on = Console.NumberLock;
+                if (on != last)
+                {
+                    await SendAsync(new { type = "numlock", on });
+                    last = on;
+                }
+                await Task.Delay(NumLockPollInterval, token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (WebSocketException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
         }
     }
 
@@ -231,9 +270,17 @@ internal sealed class ClientSession
         return SendAsync(new { type = "error", message });
     }
 
-    private Task SendAsync(object message)
+    private async Task SendAsync(object message)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(message);
-        return _socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+        await _sendLock.WaitAsync();
+        try
+        {
+            await _socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
     }
 }

@@ -119,6 +119,11 @@ body {
   display: none;
 }
 
+/* 縦や横に複数マスを使うキーがあるパネル（Fn） */
+.panel.grid:not([hidden]) {
+  display: grid;
+}
+
 .row {
   flex: 1;
   display: flex;
@@ -149,6 +154,11 @@ body {
   font-size: 14px;
 }
 
+/* 配置をそろえるための空き */
+.key.spacer {
+  background: transparent;
+}
+
 .key.active,
 .tool.active {
   background: var(--key-active);
@@ -159,6 +169,12 @@ body {
 }
 
 .mod.lock {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* NUMキー：PCのNumLockがオンのとき */
+.key.toggle.on {
   background: var(--accent);
   color: var(--on-accent);
 }

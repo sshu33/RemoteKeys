@@ -10,6 +10,27 @@ internal static class NativeInput
     private const uint KeyeventfKeyUp = 0x0002;
     private const uint KeyeventfScanCode = 0x0008;
 
+    // 仮想キーコードが設定されているキー（NumLockのみ）は、仮想キーコード方式で送る（仕様2.1の例外）
+    public static void SendKey(KeyCode key, bool keyUp)
+    {
+        if (key.VirtualKey == 0)
+        {
+            SendKey(key.ScanCode, key.Extended, keyUp);
+            return;
+        }
+
+        var flags = 0u;
+        if (key.Extended)
+        {
+            flags |= KeyeventfExtendedKey;
+        }
+        if (keyUp)
+        {
+            flags |= KeyeventfKeyUp;
+        }
+        Send(new KeyboardInput { VirtualKey = key.VirtualKey, ScanCode = key.ScanCode, Flags = flags });
+    }
+
     public static void SendKey(ushort scanCode, bool extended, bool keyUp)
     {
         var flags = KeyeventfScanCode;
@@ -21,16 +42,17 @@ internal static class NativeInput
         {
             flags |= KeyeventfKeyUp;
         }
+        Send(new KeyboardInput { ScanCode = scanCode, Flags = flags });
+    }
 
+    private static void Send(KeyboardInput keyboard)
+    {
         var inputs = new[]
         {
             new Input
             {
                 Type = InputKeyboard,
-                Data = new InputUnion
-                {
-                    Keyboard = new KeyboardInput { ScanCode = scanCode, Flags = flags }
-                }
+                Data = new InputUnion { Keyboard = keyboard }
             }
         };
 

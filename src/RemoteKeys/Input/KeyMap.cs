@@ -1,7 +1,8 @@
 // File: src/RemoteKeys/Input/KeyMap.cs
 namespace RemoteKeys.Input;
 
-public readonly record struct KeyCode(ushort ScanCode, bool Extended);
+// VirtualKey が 0 以外のキーだけ、仮想キーコード方式で送る（仕様2.1の例外。NumLockのみ）
+public readonly record struct KeyCode(ushort ScanCode, bool Extended, ushort VirtualKey = 0);
 
 public static class KeyMap
 {
@@ -52,6 +53,28 @@ public static class KeyMap
         Add(map, "ArrowDown", 0x50, extended: true);
         Add(map, "ArrowLeft", 0x4B, extended: true);
         Add(map, "ArrowRight", 0x4D, extended: true);
+
+        // スキャンコード方式ではNumLockが切り替わらなかった（拡張キーのフラグの有無どちらも）。
+        // Windowsの説明にある組み合わせ（仮想キーコード0x90、スキャンコード0x45、拡張キー）で送る
+        map["NumLock"] = new KeyCode(0x45, true, 0x90);
+
+        // テンキー。数字と小数点は、NumLockがオフだと移動キーとして動く
+        Add(map, "Numpad7", 0x47);
+        Add(map, "Numpad8", 0x48);
+        Add(map, "Numpad9", 0x49);
+        Add(map, "Numpad4", 0x4B);
+        Add(map, "Numpad5", 0x4C);
+        Add(map, "Numpad6", 0x4D);
+        Add(map, "Numpad1", 0x4F);
+        Add(map, "Numpad2", 0x50);
+        Add(map, "Numpad3", 0x51);
+        Add(map, "Numpad0", 0x52);
+        Add(map, "NumpadDecimal", 0x53);
+        Add(map, "NumpadAdd", 0x4E);
+        Add(map, "NumpadSubtract", 0x4A);
+        Add(map, "NumpadMultiply", 0x37);
+        Add(map, "NumpadDivide", 0x35, extended: true);
+        Add(map, "NumpadEnter", 0x1C, extended: true);
 
         Add(map, "HankakuZenkaku", 0x29);
         Add(map, "Henkan", 0x79);

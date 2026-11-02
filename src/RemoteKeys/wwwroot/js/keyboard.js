@@ -5,6 +5,7 @@ import { MODIFIERS, SHIFT, createModifiers } from "./modifiers.js";
 const REPEAT_KEYS = new Set([
   "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Enter",
 ]);
+const NUM_LOCK = "NumLock";
 const HOLD_INTERVAL_MS = 100;
 const SOLO_HOLD_MS = 500;
 const VIBRATE_MS = 10;
@@ -25,14 +26,20 @@ export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold })
   const active = new Map();
   const modEls = [];
   const letterEls = [];
+  // NumLockの状態で中身が変わるキー
+  const dualEls = [];
+  const toggleEls = [];
   const panels = [];
   const tabs = [];
+  // PCから知らされたNumLockの状態
+  let numLock = false;
   const mods = createModifiers((key, action) => send({ type: "key", key, action }), render);
 
   buildToolbar();
   for (const layout of layouts) buildPanel(layout);
   showPanel(layouts[0].id);
   render();
+  renderNumLock();
 
   // パネルを切り替えて要素が隠れても、指を離したことを確実に受け取る
   document.addEventListener("pointerup", release);
@@ -57,15 +64,38 @@ export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold })
 
   function buildPanel(layout) {
     const panelEl = div("panel", "");
-    for (const row of layout.rows) {
-      const rowEl = div("row", "");
-      for (const def of row) {
-        rowEl.append(def.mod ? createModEl(def, "key") : createKeyEl(def));
+    if (layout.columns) {
+      // 縦や横に複数マスを使うキーがあるパネルは、グリッドで並べる
+      panelEl.classList.add("grid");
+      panelEl.style.gridTemplateColumns = `repeat(${layout.columns}, 1fr)`;
+      panelEl.style.gridTemplateRows = `repeat(${layout.rows.length}, 1fr)`;
+      for (const cell of layout.rows.flat()) panelEl.append(createCell(cell));
+    } else {
+      for (const row of layout.rows) {
+        const rowEl = div("row", "");
+        for (const cell of row) rowEl.append(createCell(cell));
+        panelEl.append(rowEl);
       }
-      panelEl.append(rowEl);
     }
     panels.push({ id: layout.id, el: panelEl });
     panelsEl.append(panelEl);
+  }
+
+  function createCell(cell) {
+    let el;
+    if (cell.spacer) {
+      // 配置をそろえるための空き。押しても何も送らない
+      el = div("key spacer", "");
+    } else if (cell.numLockToggle) {
+      el = createToggleEl(cell);
+    } else if (cell.mod) {
+      el = createModEl(cell, "key");
+    } else {
+      el = createKeyEl(cell);
+    }
+    if (cell.colSpan) el.style.gridColumn = `span ${cell.colSpan}`;
+    if (cell.rowSpan) el.style.gridRow = `span ${cell.rowSpan}`;
+    return el;
   }
 
   function showPanel(id) {
@@ -73,11 +103,28 @@ export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold })
     for (const t of tabs) t.el.classList.toggle("selected", t.id === id);
   }
 
-  function createKeyEl(def) {
+  // cell は通常のキー、または NumLockで中身が変わるキー（fn／num）
+  function createKeyEl(cell) {
+    const pick = () => (cell.num ? (numLock ? cell.num : cell.fn) : cell);
+    const def = pick();
     const el = div(`key ${def.className}`, def.label);
-    if (def.upper) letterEls.push({ el, def });
-    el.addEventListener("pointerdown", (e) => press(e, def, el));
+    if (cell.upper) letterEls.push({ el, def: cell });
+    if (cell.num) dualEls.push({ el, pick });
+    el.addEventListener("pointerdown", (e) => press(e, pick(), el));
     el.addEventListener("pointerleave", release);
+    return el;
+  }
+
+  // NUMキー。PCのNumLockを切り替える。表示はPCから知らされた状態で変わる（setNumLock）
+  function createToggleEl(cell) {
+    const el = div("key toggle small", cell.label);
+    toggleEls.push(el);
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      vibrate();
+      send({ type: "key", key: NUM_LOCK, action: "down" });
+      send({ type: "key", key: NUM_LOCK, action: "up" });
+    });
     return el;
   }
 
@@ -181,6 +228,23 @@ export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold })
     }
   }
 
+  function renderNumLock() {
+    for (const el of toggleEls) el.classList.toggle("on", numLock);
+    for (const { el, pick } of dualEls) {
+      const def = pick();
+      const pressed = el.classList.contains("active");
+      el.className = `key ${def.className}`.trim();
+      el.classList.toggle("active", pressed);
+      el.textContent = def.label;
+    }
+  }
+
+  // PCから知らされたNumLockの状態を表示に反映する。押している最中のキーは、押したときのキーで解放する
+  function setNumLock(on) {
+    numLock = on;
+    renderNumLock();
+  }
+
   // 切断や画面の非表示のとき、表示と記録だけを消す（解放はPC側が行う）
   function reset() {
     for (const entry of active.values()) {
@@ -191,5 +255,5 @@ export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold })
     mods.reset();
   }
 
-  return { reset };
+  return { reset, setNumLock };
 }

@@ -4,7 +4,7 @@ const PONG_TIMEOUT_MS = 3000;
 const RECONNECT_DELAY_MS = 1000;
 const CONNECT_TIMEOUT_MS = 3000;
 
-export function createConnection(onStatusChange) {
+export function createConnection(onStatusChange, onNumLock) {
   let socket = null;
   let seq = 0;
   let lastPong = 0;
@@ -40,6 +40,8 @@ export function createConnection(onStatusChange) {
       }
       if (message.type === "pong") {
         lastPong = Date.now();
+      } else if (message.type === "numlock") {
+        onNumLock(message.on === true);
       }
     });
 
