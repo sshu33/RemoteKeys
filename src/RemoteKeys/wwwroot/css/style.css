@@ -1,0 +1,99 @@
+/* File: src/RemoteKeys/wwwroot/css/style.css */
+:root {
+  --bg: #ffffff;
+  --fg: #111111;
+  --key: #f0f0f0;
+  --key-active: #d4d4d4;
+  --muted: #8a8a8a;
+  --accent: #0a84ff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --fg: #f2f2f2;
+    --key: #1c1c1e;
+    --key-active: #3a3a3c;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, sans-serif;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.dot.connected {
+  background: var(--accent);
+}
+
+.keyboard {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 6px 20px;
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+}
+
+.key {
+  flex: 1;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--key);
+  font-size: 20px;
+  touch-action: none;
+}
+
+.key.wide {
+  flex: 3;
+}
+
+.key.small {
+  font-size: 14px;
+}
+
+.key.active {
+  background: var(--key-active);
+}

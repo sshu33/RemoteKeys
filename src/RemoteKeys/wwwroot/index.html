@@ -1,3 +1,5 @@
+<!-- Output: html -->
+<!-- File: src/RemoteKeys/wwwroot/index.html -->
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -5,18 +7,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
   <meta name="color-scheme" content="light dark">
   <title>RemoteKeys</title>
-  <style>
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: system-ui, sans-serif;
-    }
-  </style>
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <p>RemoteKeys：接続テスト</p>
+  <header class="topbar">
+    <span id="status-dot" class="dot"></span>
+    <span id="status-text">未接続</span>
+  </header>
+  <main id="keyboard" class="keyboard"></main>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
