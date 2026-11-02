@@ -19,6 +19,7 @@ public sealed class InputState : IDisposable
 
     private readonly InputQueue _queue;
     private readonly HashSet<string> _pressedKeys = new();
+    private readonly HashSet<MouseButton> _pressedButtons = new();
     private readonly Dictionary<string, long> _lastHold = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Timer _timer;
@@ -92,11 +93,57 @@ public sealed class InputState : IDisposable
         _lastHold[keyId] = _clock.ElapsedMilliseconds;
     }
 
+    public void Move(int dx, int dy)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        NativeInput.SendMouseMove(dx, dy);
+    }
+
+    // マウスボタンを押しても、キーの連続入力は止めない（物理キーボードとマウスの組み合わせと同じ）
+    public void ButtonDown(MouseButton button)
+    {
+        // 同じボタンの二重の押下は送らない
+        if (_disposed || !_pressedButtons.Add(button))
+        {
+            return;
+        }
+
+        NativeInput.SendMouseButton(button, up: false);
+    }
+
+    public void ButtonUp(MouseButton button)
+    {
+        if (!_pressedButtons.Remove(button))
+        {
+            return;
+        }
+
+        NativeInput.SendMouseButton(button, up: true);
+    }
+
+    public void Wheel(int delta)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        NativeInput.SendWheel(delta);
+    }
+
     public void ReleaseAll()
     {
         foreach (var keyId in _pressedKeys.ToArray())
         {
             KeyUp(keyId);
+        }
+        foreach (var button in _pressedButtons.ToArray())
+        {
+            ButtonUp(button);
         }
     }
 

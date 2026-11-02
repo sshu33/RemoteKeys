@@ -245,6 +245,18 @@ export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold })
     renderNumLock();
   }
 
+  // マウスのクリックにも修飾キーの1回押しを使う（仕様6.4）。押した修飾キーを返す
+  function pressOnce() {
+    const once = mods.takeOnce();
+    for (const key of once) mods.press(key);
+    return once;
+  }
+
+  // pressOnce で押した修飾キーを、押したのと逆の順に離す
+  function releaseOnce(keys) {
+    for (const key of [...keys].reverse()) mods.release(key);
+  }
+
   // 切断や画面の非表示のとき、表示と記録だけを消す（解放はPC側が行う）
   function reset() {
     for (const entry of active.values()) {
@@ -255,5 +267,5 @@ export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold })
     mods.reset();
   }
 
-  return { reset, setNumLock };
+  return { reset, setNumLock, pressOnce, releaseOnce };
 }

@@ -4,7 +4,8 @@ const PONG_TIMEOUT_MS = 3000;
 const RECONNECT_DELAY_MS = 1000;
 const CONNECT_TIMEOUT_MS = 3000;
 
-export function createConnection(onStatusChange, onNumLock) {
+// beforeSend：移動以外の入力を送る直前に呼ぶ。たまっている移動量を先に送るために使う（仕様6.5）
+export function createConnection(onStatusChange, onNumLock, beforeSend = () => {}) {
   let socket = null;
   let seq = 0;
   let lastPong = 0;
@@ -82,6 +83,8 @@ export function createConnection(onStatusChange, onNumLock) {
   // 切断中の操作はためずに捨てる
   function sendInput(message) {
     if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    // キー・ボタン・スクロールの前に、たまっている移動量を先に送る（順番をまたいでまとめない）
+    if (message.type !== "move") beforeSend();
     seq += 1;
     sendRaw({ ...message, seq });
   }

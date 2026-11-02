@@ -7,6 +7,11 @@
   --muted: #8a8a8a;
   --accent: #7A9E7E;
   --on-accent: #ffffff;
+  /* マウス部分の面。アクセント色から作るので、アクセント色を変えると一緒に変わる */
+  --pad: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  --pad-button: color-mix(in srgb, var(--accent) 26%, var(--bg));
+  --pad-active: color-mix(in srgb, var(--accent) 48%, var(--bg));
+  --grip: color-mix(in srgb, var(--accent) 45%, var(--bg));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -15,11 +20,19 @@
     --fg: #f2f2f2;
     --key: #1c1c1e;
     --key-active: #3a3a3c;
+    --pad: color-mix(in srgb, var(--accent) 18%, var(--bg));
+    --pad-button: color-mix(in srgb, var(--accent) 30%, var(--bg));
+    --pad-active: color-mix(in srgb, var(--accent) 55%, var(--bg));
+    --grip: color-mix(in srgb, var(--accent) 50%, var(--bg));
   }
 }
 
 * {
   box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 html,
@@ -46,7 +59,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 8px 8px 8px 14px;
   font-size: 13px;
   color: var(--muted);
 }
@@ -62,12 +75,98 @@ body {
   background: var(--accent);
 }
 
-/* タッチパッドはステップ4で作る。今は場所だけ */
-.touchpad {
+.topbar-button {
+  margin-left: auto;
+  width: 40px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg);
+  touch-action: none;
+}
+
+.topbar-button.off {
+  color: var(--muted);
+}
+
+.topbar-button svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/*
+  タッチパッドとマウスボタンを1枚の面にまとめる。
+  外側は大きめの角丸、内側の境目は細いすき間（背景が見える）だけで区切る。
+  キーボードを表示している間は、残りの高さに合わせて小さくなる
+*/
+.mouse {
   flex: 1;
-  margin: 0 6px 6px;
-  border: 1px solid var(--key);
-  border-radius: 12px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 6px 10px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.touchpad {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 4px;
+  background: var(--pad);
+  touch-action: none;
+}
+
+/* 右端のスクロール帯。区切り線は使わず、つまみだけで場所を示す */
+.scroll-strip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grip {
+  width: 4px;
+  height: 40px;
+  border-radius: 2px;
+  background: var(--grip);
+}
+
+.scroll-strip.active .grip {
+  background: var(--accent);
+}
+
+.mouse-buttons {
+  display: flex;
+  gap: 2px;
+}
+
+/* 画面を見ずに押せるよう大きめにする。キーより角丸を小さくして、キーとは違うものに見せる */
+.mbtn {
+  flex: 2;
+  height: 72px;
+  border-radius: 4px;
+  background: var(--pad-button);
+  touch-action: none;
+}
+
+.mbtn.middle {
+  flex: 1;
+}
+
+.mbtn.active {
+  background: var(--pad-active);
 }
 
 .toolbar {
@@ -97,9 +196,21 @@ body {
   color: var(--muted);
 }
 
+/* 選んでいるパネルは、文字をアクセント色にする（修飾キーの枠線・塗りとは見分けられる） */
 .panel-tab.selected {
-  color: var(--fg);
+  color: var(--accent);
   background: var(--key-active);
+}
+
+/* キーボードを隠したとき：パネルとパネルの切り替えを隠し、修飾キーの列だけ残す */
+body.keyboard-hidden .panels,
+body.keyboard-hidden .panel-tab,
+body.keyboard-hidden .toolbar-gap {
+  display: none;
+}
+
+body.keyboard-hidden .toolbar {
+  margin-bottom: 20px;
 }
 
 /* パネルを切り替えても高さが変わらないよう、5行分で固定する */
@@ -115,12 +226,8 @@ body {
   height: 100%;
 }
 
-.panel[hidden] {
-  display: none;
-}
-
 /* 縦や横に複数マスを使うキーがあるパネル（Fn） */
-.panel.grid:not([hidden]) {
+.panel.grid {
   display: grid;
 }
 

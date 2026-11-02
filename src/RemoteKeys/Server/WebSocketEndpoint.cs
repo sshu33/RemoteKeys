@@ -37,16 +37,17 @@ internal sealed class ClientSession
     private readonly WebSocket _socket;
     private readonly InputQueue _queue;
     private readonly InputState _state;
+    private readonly InputMessageHandler _handler;
     private readonly byte[] _buffer = new byte[MaxMessageBytes];
     // WebSocketは同時に2つ送れないため、送信を1件ずつにする
     private readonly SemaphoreSlim _sendLock = new(1, 1);
-    private long _lastSeq;
 
     public ClientSession(WebSocket socket, InputQueue queue)
     {
         _socket = socket;
         _queue = queue;
         _state = new InputState(queue);
+        _handler = new InputMessageHandler(queue, _state);
     }
 
     public async Task RunAsync(CancellationToken token)
@@ -165,104 +166,20 @@ internal sealed class ClientSession
         using (doc)
         {
             var root = doc.RootElement;
-            switch (GetString(root, "type"))
+            var type = JsonFields.GetString(root, "type");
+            if (type == "ping")
             {
-                case "ping":
-                    await SendAsync(new { type = "pong", t = GetLong(root, "t") ?? 0 });
-                    break;
-                case "key":
-                    await HandleKeyAsync(root);
-                    break;
-                case "hold":
-                    await HandleHoldAsync(root);
-                    break;
-                case "releaseAll":
-                    if (AcceptSeq(root))
-                    {
-                        _queue.Enqueue(_state.ReleaseAll);
-                    }
-                    break;
-                default:
-                    await SendErrorAsync("unknown type");
-                    break;
+                await SendAsync(new { type = "pong", t = JsonFields.GetLong(root, "t") ?? 0 });
+                return;
+            }
+
+            // 入力操作（key、hold、move、button、wheel、releaseAll）
+            var error = _handler.Handle(type, root);
+            if (error is not null)
+            {
+                await SendErrorAsync(error);
             }
         }
-    }
-
-    private async Task HandleKeyAsync(JsonElement root)
-    {
-        var keyId = GetString(root, "key");
-        var action = GetString(root, "action");
-
-        if (keyId is null || !KeyMap.Contains(keyId))
-        {
-            await SendErrorAsync("unknown key");
-            return;
-        }
-
-        if (action != "down" && action != "up")
-        {
-            await SendErrorAsync("invalid action");
-            return;
-        }
-
-        if (!AcceptSeq(root))
-        {
-            return;
-        }
-
-        if (action == "down")
-        {
-            _queue.Enqueue(() => _state.KeyDown(keyId));
-        }
-        else
-        {
-            _queue.Enqueue(() => _state.KeyUp(keyId));
-        }
-    }
-
-    // hold には seq を付けない（仕様6.2）
-    private async Task HandleHoldAsync(JsonElement root)
-    {
-        var keyId = GetString(root, "key");
-        if (keyId is null || !KeyMap.Contains(keyId))
-        {
-            await SendErrorAsync("unknown key");
-            return;
-        }
-
-        _queue.Enqueue(() => _state.Hold(keyId));
-    }
-
-    private bool AcceptSeq(JsonElement root)
-    {
-        var seq = GetLong(root, "seq");
-        if (seq is null || seq <= _lastSeq)
-        {
-            return false;
-        }
-
-        _lastSeq = seq.Value;
-        return true;
-    }
-
-    private static string? GetString(JsonElement root, string name)
-    {
-        return root.ValueKind == JsonValueKind.Object
-            && root.TryGetProperty(name, out var value)
-            && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-    }
-
-    private static long? GetLong(JsonElement root, string name)
-    {
-        return root.ValueKind == JsonValueKind.Object
-            && root.TryGetProperty(name, out var value)
-            && value.ValueKind == JsonValueKind.Number
-            && value.TryGetInt64(out var number)
-            ? number
-            : null;
     }
 
     private Task SendErrorAsync(string message)
