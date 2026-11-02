@@ -1,0 +1,302 @@
+// File: src/RemoteKeys/Server/ClientSession.cs
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using RemoteKeys.Auth;
+using RemoteKeys.Input;
+
+namespace RemoteKeys.Server;
+
+internal sealed class ClientSession
+{
+    private const int MaxMessageBytes = 4096;
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan AuthTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan NumLockPollInterval = TimeSpan.FromMilliseconds(200);
+
+    private readonly WebSocket _socket;
+    private readonly InputQueue _queue;
+    private readonly PairingService _pairing;
+    private readonly SessionRegistry _registry;
+    private readonly InputState _state;
+    private readonly InputMessageHandler _handler;
+    private readonly byte[] _buffer = new byte[MaxMessageBytes];
+    // WebSocketは同時に2つ送れないため、送信を1件ずつにする
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly CancellationTokenSource _kickCts = new();
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public ClientSession(WebSocket socket, InputQueue queue, PairingService pairing, SessionRegistry registry)
+    {
+        _socket = socket;
+        _queue = queue;
+        _pairing = pairing;
+        _registry = registry;
+        _state = new InputState(queue);
+        _handler = new InputMessageHandler(queue, _state);
+    }
+
+    // 切断の後始末（解放を待ち行列に入れる）まで終わったら完了する
+    public Task Completion => _completion.Task;
+
+    // 新しい接続に置き換えられたとき。スマホに知らせてから切る（スマホは自動の再接続を止める）
+    public async Task KickAsync()
+    {
+        try
+        {
+            await SendErrorAsync("replaced").WaitAsync(CloseTimeout);
+        }
+        catch (Exception e) when (e is WebSocketException or ObjectDisposedException
+                                    or InvalidOperationException or TimeoutException)
+        {
+        }
+        _kickCts.Cancel();
+    }
+
+    public async Task RunAsync(CancellationToken token)
+    {
+        Console.WriteLine("Connected");
+        using var runCts = CancellationTokenSource.CreateLinkedTokenSource(token, _kickCts.Token);
+        using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(runCts.Token);
+        var watch = Task.CompletedTask;
+        try
+        {
+            if (!await AuthenticateAsync(runCts.Token))
+            {
+                return;
+            }
+
+            await _registry.ActivateAsync(this);
+            Console.WriteLine("Authenticated");
+            // 認証が済んでから通知を始める（仕様7.7）
+            watch = WatchNumLockAsync(watchCts.Token);
+
+            while (_socket.State == WebSocketState.Open)
+            {
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(runCts.Token);
+                idle.CancelAfter(IdleTimeout);
+
+                var text = await ReceiveTextAsync(idle.Token);
+                if (text is null)
+                {
+                    break;
+                }
+
+                await HandleMessageAsync(text);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 3秒間受信なし、置き換え、またはアプリの終了
+        }
+        catch (WebSocketException)
+        {
+            // 回線の切断
+        }
+        finally
+        {
+            watchCts.Cancel();
+            _queue.Enqueue(() =>
+            {
+                _state.ReleaseAll();
+                _state.Dispose();
+            });
+            _socket.Abort();
+            await watch;
+            _registry.Remove(this);
+            Console.WriteLine("Disconnected");
+            _completion.TrySetResult();
+        }
+    }
+
+    // 最初のメッセージは hello。初回は pair → paired の後に hello。5秒以内に済まなければ切断（仕様6.1）
+    private async Task<bool> AuthenticateAsync(CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(AuthTimeout);
+        try
+        {
+            while (true)
+            {
+                var text = await ReceiveTextAsync(deadline.Token);
+                if (text is null)
+                {
+                    return false;
+                }
+
+                var (type, value) = ReadAuthMessage(text);
+                if (type == "hello")
+                {
+                    if (value is null || !_pairing.IsValidToken(value))
+                    {
+                        return await RejectAsync("unauthorized", "token");
+                    }
+                    await SendAsync(new { type = "welcome", name = Environment.MachineName });
+                    return true;
+                }
+                if (type == "pair")
+                {
+                    var newToken = value is null ? null : _pairing.TryPair(value);
+                    if (newToken is null)
+                    {
+                        return await RejectAsync("invalid code", "pairing code");
+                    }
+                    Console.WriteLine("Paired a new device");
+                    await SendAsync(new { type = "paired", token = newToken });
+                    continue;
+                }
+                return await RejectAsync("unauthorized", "first message");
+            }
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            Console.WriteLine("Auth failed: timeout");
+            return false;
+        }
+    }
+
+    private static (string? Type, string? Value) ReadAuthMessage(string text)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            var type = JsonFields.GetString(root, "type");
+            var value = type switch
+            {
+                "hello" => JsonFields.GetString(root, "token"),
+                "pair" => JsonFields.GetString(root, "code"),
+                _ => null,
+            };
+            return (type, value);
+        }
+        catch (JsonException)
+        {
+            return (null, null);
+        }
+    }
+
+    // 理由だけをログに残す（トークンやコードの値は残さない）
+    private async Task<bool> RejectAsync(string message, string reason)
+    {
+        Console.WriteLine($"Auth failed: {reason}");
+        try
+        {
+            await SendErrorAsync(message);
+            using var timeout = new CancellationTokenSource(CloseTimeout);
+            await _socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, message, timeout.Token);
+        }
+        catch (Exception e) when (e is WebSocketException or OperationCanceledException or InvalidOperationException)
+        {
+        }
+        return false;
+    }
+
+    // PCのNumLockの状態を調べ、接続した直後と、変わったときにスマホへ知らせる
+    private async Task WatchNumLockAsync(CancellationToken token)
+    {
+        bool? last = null;
+        try
+        {
+            while (!token.IsCancellationRequested && _socket.State == WebSocketState.Open)
+            {
+                var on = Console.NumberLock;
+                if (on != last)
+                {
+                    await SendAsync(new { type = "numlock", on });
+                    last = on;
+                }
+                await Task.Delay(NumLockPollInterval, token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (WebSocketException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private async Task<string?> ReceiveTextAsync(CancellationToken token)
+    {
+        var count = 0;
+        while (true)
+        {
+            if (count >= _buffer.Length)
+            {
+                return null;
+            }
+
+            var segment = new ArraySegment<byte>(_buffer, count, _buffer.Length - count);
+            var result = await _socket.ReceiveAsync(segment, token);
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                return null;
+            }
+
+            count += result.Count;
+            if (result.EndOfMessage)
+            {
+                return Encoding.UTF8.GetString(_buffer, 0, count);
+            }
+        }
+    }
+
+    private async Task HandleMessageAsync(string text)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(text);
+        }
+        catch (JsonException)
+        {
+            await SendErrorAsync("invalid json");
+            return;
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            var type = JsonFields.GetString(root, "type");
+            if (type == "ping")
+            {
+                await SendAsync(new { type = "pong", t = JsonFields.GetLong(root, "t") ?? 0 });
+                return;
+            }
+
+            // 入力操作（key、hold、move、button、wheel、releaseAll）
+            var error = _handler.Handle(type, root);
+            if (error is not null)
+            {
+                await SendErrorAsync(error);
+            }
+        }
+    }
+
+    private Task SendErrorAsync(string message)
+    {
+        return SendAsync(new { type = "error", message });
+    }
+
+    private async Task SendAsync(object message)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(message);
+        await _sendLock.WaitAsync();
+        try
+        {
+            await _socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+}

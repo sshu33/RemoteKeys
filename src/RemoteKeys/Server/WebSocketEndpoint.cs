@@ -1,16 +1,16 @@
 // File: src/RemoteKeys/Server/WebSocketEndpoint.cs
-using System.Net.WebSockets;
-using System.Text;
-using System.Text.Json;
+using System.Net;
+using RemoteKeys.Auth;
 using RemoteKeys.Input;
 
 namespace RemoteKeys.Server;
 
 public static class WebSocketEndpoint
 {
-    public static void Map(WebApplication app, InputQueue queue)
+    public static void Map(WebApplication app, InputQueue queue, PairingService pairing)
     {
         var stopping = app.Lifetime.ApplicationStopping;
+        var registry = new SessionRegistry();
 
         app.Map("/ws", async context =>
         {
@@ -20,184 +20,95 @@ public static class WebSocketEndpoint
                 return;
             }
 
-            using var socket = await context.WebSockets.AcceptWebSocketAsync();
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
-            var session = new ClientSession(socket, queue);
-            await session.RunAsync(cts.Token);
-        });
-    }
-}
-
-internal sealed class ClientSession
-{
-    private const int MaxMessageBytes = 4096;
-    private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan NumLockPollInterval = TimeSpan.FromMilliseconds(200);
-
-    private readonly WebSocket _socket;
-    private readonly InputQueue _queue;
-    private readonly InputState _state;
-    private readonly InputMessageHandler _handler;
-    private readonly byte[] _buffer = new byte[MaxMessageBytes];
-    // WebSocketは同時に2つ送れないため、送信を1件ずつにする
-    private readonly SemaphoreSlim _sendLock = new(1, 1);
-
-    public ClientSession(WebSocket socket, InputQueue queue)
-    {
-        _socket = socket;
-        _queue = queue;
-        _state = new InputState(queue);
-        _handler = new InputMessageHandler(queue, _state);
-    }
-
-    public async Task RunAsync(CancellationToken token)
-    {
-        Console.WriteLine("Connected");
-        using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-        // ステップ5で認証を入れたら、認証が済んでから始める
-        var watch = WatchNumLockAsync(watchCts.Token);
-        try
-        {
-            while (_socket.State == WebSocketState.Open)
+            // 接続元とOriginの確認（仕様9章）
+            var remote = context.Connection.RemoteIpAddress;
+            if (!AddressRules.IsAllowedClient(remote))
             {
-                using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
-                idle.CancelAfter(IdleTimeout);
-
-                var text = await ReceiveTextAsync(idle.Token);
-                if (text is null)
-                {
-                    break;
-                }
-
-                await HandleMessageAsync(text);
+                Console.WriteLine($"Rejected: address {remote}");
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // 3秒間受信なし、またはアプリの終了
-        }
-        catch (WebSocketException)
-        {
-            // 回線の切断
-        }
-        finally
-        {
-            watchCts.Cancel();
-            _queue.Enqueue(() =>
+            if (!IsOwnOrigin(context))
             {
-                _state.ReleaseAll();
-                _state.Dispose();
-            });
-            _socket.Abort();
-            await watch;
-            Console.WriteLine("Disconnected");
-        }
-    }
-
-    // PCのNumLockの状態を調べ、接続した直後と、変わったときにスマホへ知らせる
-    private async Task WatchNumLockAsync(CancellationToken token)
-    {
-        bool? last = null;
-        try
-        {
-            while (!token.IsCancellationRequested && _socket.State == WebSocketState.Open)
-            {
-                var on = Console.NumberLock;
-                if (on != last)
-                {
-                    await SendAsync(new { type = "numlock", on });
-                    last = on;
-                }
-                await Task.Delay(NumLockPollInterval, token);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (WebSocketException)
-        {
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        catch (InvalidOperationException)
-        {
-        }
-    }
-
-    private async Task<string?> ReceiveTextAsync(CancellationToken token)
-    {
-        var count = 0;
-        while (true)
-        {
-            if (count >= _buffer.Length)
-            {
-                return null;
-            }
-
-            var segment = new ArraySegment<byte>(_buffer, count, _buffer.Length - count);
-            var result = await _socket.ReceiveAsync(segment, token);
-            if (result.MessageType == WebSocketMessageType.Close)
-            {
-                return null;
-            }
-
-            count += result.Count;
-            if (result.EndOfMessage)
-            {
-                return Encoding.UTF8.GetString(_buffer, 0, count);
-            }
-        }
-    }
-
-    private async Task HandleMessageAsync(string text)
-    {
-        JsonDocument doc;
-        try
-        {
-            doc = JsonDocument.Parse(text);
-        }
-        catch (JsonException)
-        {
-            await SendErrorAsync("invalid json");
-            return;
-        }
-
-        using (doc)
-        {
-            var root = doc.RootElement;
-            var type = JsonFields.GetString(root, "type");
-            if (type == "ping")
-            {
-                await SendAsync(new { type = "pong", t = JsonFields.GetLong(root, "t") ?? 0 });
+                Console.WriteLine($"Rejected: origin from {remote}");
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
 
-            // 入力操作（key、hold、move、button、wheel、releaseAll）
-            var error = _handler.Handle(type, root);
-            if (error is not null)
-            {
-                await SendErrorAsync(error);
-            }
+            using var socket = await context.WebSockets.AcceptWebSocketAsync();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
+            var session = new ClientSession(socket, queue, pairing, registry);
+            await session.RunAsync(cts.Token);
+        });
+    }
+
+    // Originが、接続を受けたこのPCのアドレスとポートと一致すること
+    private static bool IsOwnOrigin(HttpContext context)
+    {
+        var origin = context.Request.Headers.Origin.ToString();
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp)
+        {
+            return false;
         }
-    }
+        if (!IPAddress.TryParse(uri.Host, out var host))
+        {
+            return false;
+        }
 
-    private Task SendErrorAsync(string message)
-    {
-        return SendAsync(new { type = "error", message });
+        var local = context.Connection.LocalIpAddress;
+        if (local is null)
+        {
+            return false;
+        }
+        if (local.IsIPv4MappedToIPv6)
+        {
+            local = local.MapToIPv4();
+        }
+        return host.Equals(local) && uri.Port == context.Connection.LocalPort;
     }
+}
 
-    private async Task SendAsync(object message)
+// 操作できる接続は同時に1つだけ。新しい接続が認証されたら、古い接続を切って解放する（仕様7.4）
+internal sealed class SessionRegistry
+{
+    private static readonly TimeSpan ReleaseWait = TimeSpan.FromSeconds(2);
+
+    private readonly object _lock = new();
+    private ClientSession? _current;
+
+    public async Task ActivateAsync(ClientSession session)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(message);
-        await _sendLock.WaitAsync();
+        ClientSession? old;
+        lock (_lock)
+        {
+            old = _current;
+            _current = session;
+        }
+        if (old is null)
+        {
+            return;
+        }
+
+        Console.WriteLine("Replaced previous connection");
+        await old.KickAsync();
+        // 古い接続の解放が待ち行列に入るまで待ってから、新しい接続の入力を受け付ける
         try
         {
-            await _socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+            await old.Completion.WaitAsync(ReleaseWait);
         }
-        finally
+        catch (TimeoutException)
         {
-            _sendLock.Release();
+        }
+    }
+
+    public void Remove(ClientSession session)
+    {
+        lock (_lock)
+        {
+            if (ReferenceEquals(_current, session))
+            {
+                _current = null;
+            }
         }
     }
 }

@@ -8,10 +8,26 @@ const dot = document.getElementById("status-dot");
 const statusText = document.getElementById("status-text");
 const keyboardToggle = document.getElementById("keyboard-toggle");
 
-const connection = createConnection(
-  (connected) => {
+// 再読み込みや履歴から一時コードを再送しないよう、URLから消す（仕様9章）
+const pairCode = new URLSearchParams(location.search).get("pair");
+if (pairCode !== null) {
+  history.replaceState(null, "", location.pathname);
+}
+
+// 接続中はPC名だけを表示する
+const STATUS_TEXT = {
+  connecting: "未接続",
+  replaced: "未接続",
+  unpaired: "未登録",
+  invalidCode: "コードが無効",
+};
+
+const connection = createConnection({
+  pairCode,
+  onStatus: (status, name) => {
+    const connected = status === "connected";
     dot.classList.toggle("connected", connected);
-    statusText.textContent = connected ? "接続中" : "未接続";
+    statusText.textContent = connected ? name : STATUS_TEXT[status];
     if (!connected) {
       keyboard.reset();
       touchpad.reset();
@@ -19,9 +35,9 @@ const connection = createConnection(
       keyboard.setNumLock(false);
     }
   },
-  (on) => keyboard.setNumLock(on),
-  () => touchpad.flush(),
-);
+  onNumLock: (on) => keyboard.setNumLock(on),
+  beforeSend: () => touchpad.flush(),
+});
 
 const keyboard = createKeyboard({
   toolbarEl: document.getElementById("toolbar"),
@@ -55,6 +71,9 @@ document.addEventListener("visibilitychange", () => {
     keyboard.reset();
     touchpad.reset();
     connection.sendInput({ type: "releaseAll" });
+  } else {
+    // 別の画面に置き換えられて止まっていたら、表示されたときに接続し直す
+    connection.resume();
   }
 });
 
