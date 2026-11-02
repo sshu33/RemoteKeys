@@ -1,10 +1,10 @@
 // File: src/RemoteKeys/wwwroot/js/touchpad.js
-// 指の移動量に掛ける倍率。スマホ側の加速はまだ入れない（Windows側の加速が効くかを確かめてから決める）
-const SPEED = 2.0;
-// スクロール帯をこの距離（px）なぞるごとに1段階スクロールする
+import { getSetting, vibrate } from "./settings.js";
+
+// 指の移動量に掛ける倍率は、設定の「マウスの感度」（初期値2.0）。スマホ側の加速は入れていない
+// スクロール帯をこの距離（px）なぞるごとに1段階スクロールする。設定の「スクロールの速さ」で割る
 const SCROLL_STEP_PX = 24;
 const WHEEL_DELTA = 120;
-const VIBRATE_MS = 10;
 // タップの判定（仕様8.7）。触れてから離すまでの時間と、動いた距離の上限
 const TAP_MAX_MS = 200;
 const TAP_MAX_PX = 10;
@@ -134,13 +134,14 @@ export function createTouchpad({ padEl, stripEl, buttonsEl, send, pressOnce, rel
     }
     if (t.mode === "second") return;
 
+    const speed = getSetting("sensitivity");
     if (t.afterTap) {
-      t.heldX += dx * SPEED;
-      t.heldY += dy * SPEED;
+      t.heldX += dx * speed;
+      t.heldY += dy * speed;
       if (t.far) decide(t);
       return;
     }
-    addMove(dx * SPEED, dy * SPEED);
+    addMove(dx * speed, dy * speed);
   }
 
   // タップの直後に触れた指が、動いたか長く触れていたとき。
@@ -222,10 +223,11 @@ export function createTouchpad({ padEl, stripEl, buttonsEl, send, pressOnce, rel
 
   // 指を上へなぞると上スクロール（正の値）
   function scroll(dy) {
+    const step = SCROLL_STEP_PX / getSetting("scrollSpeed");
     scrollAcc -= dy;
-    const steps = Math.trunc(scrollAcc / SCROLL_STEP_PX);
+    const steps = Math.trunc(scrollAcc / step);
     if (steps === 0) return;
-    scrollAcc -= steps * SCROLL_STEP_PX;
+    scrollAcc -= steps * step;
     send({ type: "wheel", dy: steps * WHEEL_DELTA });
   }
 
@@ -236,7 +238,7 @@ export function createTouchpad({ padEl, stripEl, buttonsEl, send, pressOnce, rel
     for (const b of buttons.values()) {
       if (b.button === button) return;
     }
-    if (navigator.vibrate) navigator.vibrate(VIBRATE_MS);
+    vibrate();
 
     // 修飾キーの1回押しはクリックにも使う。ボタンを離すまで修飾キーも押したままにする（仕様6.4）
     const once = pressOnce();

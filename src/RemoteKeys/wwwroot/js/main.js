@@ -2,11 +2,16 @@
 import { createConnection } from "./connection.js";
 import { createKeyboard } from "./keyboard.js";
 import { LAYOUTS } from "./layouts.js";
+import { createSettingsPanel, vibrate } from "./settings.js";
 import { createTouchpad } from "./touchpad.js";
+
+const SETTINGS = "settings";
 
 const dot = document.getElementById("status-dot");
 const statusText = document.getElementById("status-text");
 const keyboardToggle = document.getElementById("keyboard-toggle");
+const settingsToggle = document.getElementById("settings-toggle");
+const panelsEl = document.getElementById("panels");
 
 // 再読み込みや履歴から一時コードを再送しないよう、URLから消す（仕様9章）
 const pairCode = new URLSearchParams(location.search).get("pair");
@@ -28,6 +33,7 @@ const connection = createConnection({
     const connected = status === "connected";
     dot.classList.toggle("connected", connected);
     statusText.textContent = connected ? name : STATUS_TEXT[status];
+    settings.setConnected(connected);
     if (!connected) {
       keyboard.reset();
       touchpad.reset();
@@ -36,15 +42,32 @@ const connection = createConnection({
     }
   },
   onNumLock: (on) => keyboard.setNumLock(on),
+  onSettings: (values) => settings.applyFromPc(values),
   beforeSend: () => touchpad.flush(),
 });
 
+// キーボードの初期化で表示するパネルが決まるため、先に作っておく
+const settings = createSettingsPanel({
+  panelsEl,
+  save: (values) => connection.saveSettings(values),
+  unpair: () => connection.unpair(),
+});
+
+// 設定画面を閉じたときに戻るパネル
+let lastPanel = LAYOUTS[0].id;
+
 const keyboard = createKeyboard({
   toolbarEl: document.getElementById("toolbar"),
-  panelsEl: document.getElementById("panels"),
+  panelsEl,
   layouts: LAYOUTS,
   send: (message) => connection.sendInput(message),
   sendHold: (key) => connection.sendHold(key),
+  onPanelChange: (id) => {
+    const open = id === SETTINGS;
+    settings.el.hidden = !open;
+    settingsToggle.classList.toggle("selected", open);
+    if (!open) lastPanel = id;
+  },
 });
 
 const touchpad = createTouchpad({
@@ -56,12 +79,28 @@ const touchpad = createTouchpad({
   releaseOnce: (keys) => keyboard.releaseOnce(keys),
 });
 
+function setKeyboardHidden(hidden) {
+  document.body.classList.toggle("keyboard-hidden", hidden);
+  keyboardToggle.classList.toggle("off", hidden);
+}
+
 // キーボードを隠すとタッチパッドが広がる。修飾キーの列は残す。ページを開いたときは表示から始める
 keyboardToggle.addEventListener("pointerdown", (e) => {
   e.preventDefault();
-  if (navigator.vibrate) navigator.vibrate(10);
-  const hidden = document.body.classList.toggle("keyboard-hidden");
-  keyboardToggle.classList.toggle("off", hidden);
+  vibrate();
+  setKeyboardHidden(!document.body.classList.contains("keyboard-hidden"));
+});
+
+// 設定画面はキーボードの場所に出す（タッチパッドで試しながら調整できるように）。もう一度押すと元のパネルに戻る
+settingsToggle.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  vibrate();
+  if (settings.isOpen()) {
+    keyboard.showPanel(lastPanel);
+    return;
+  }
+  setKeyboardHidden(false);
+  keyboard.showPanel(SETTINGS);
 });
 
 document.addEventListener("contextmenu", (e) => e.preventDefault());

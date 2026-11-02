@@ -8,7 +8,10 @@ const TOKEN_KEY = "remotekeys.token";
 // onStatus(status, name)：status は "connecting"／"connected"／"unpaired"／"invalidCode"／"replaced"
 // pairCode：QRコードのURLから取り出した一時コード。最初の接続で1回だけ使う
 // beforeSend：移動以外の入力を送る直前に呼ぶ。たまっている移動量を先に送るために使う（仕様6.5）
-export function createConnection({ pairCode = null, onStatus, onNumLock, beforeSend = () => {} }) {
+// onSettings(values)：PCから設定画面の設定が届いたとき
+export function createConnection({
+  pairCode = null, onStatus, onNumLock, onSettings = () => {}, beforeSend = () => {},
+}) {
   let socket = null;
   let authed = false;
   let stopReason = null;
@@ -65,6 +68,9 @@ export function createConnection({ pairCode = null, onStatus, onNumLock, beforeS
           lastPong = Date.now();
           pingTimer = setInterval(tick, PING_INTERVAL_MS);
           onStatus("connected", String(message.name ?? ""));
+          break;
+        case "settings":
+          onSettings(message.values);
           break;
         case "pong":
           lastPong = Date.now();
@@ -165,5 +171,17 @@ export function createConnection({ pairCode = null, onStatus, onNumLock, beforeS
     sendRaw({ type: "hold", key });
   }
 
-  return { connect, resume, sendInput, sendHold };
+  // 設定画面の設定をPCに保存する。入力操作ではないので seq は付けない
+  function saveSettings(values) {
+    if (!authed) return;
+    sendRaw({ type: "saveSettings", values });
+  }
+
+  // このブラウザのトークンだけを消す。PCのトレイの登録は残る
+  function unpair() {
+    localStorage.removeItem(TOKEN_KEY);
+    stop("unpaired");
+  }
+
+  return { connect, resume, sendInput, sendHold, saveSettings, unpair };
 }

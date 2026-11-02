@@ -29,6 +29,9 @@ public sealed class AppSettings
 
     public List<DeviceInfo> Devices { get; set; } = new();
 
+    // スマホの設定画面の設定（仕様8.9）。どのブラウザで開いても同じ設定にするため、PC側に保存する
+    public PhoneSettings Phone { get; set; } = new();
+
     // ステップ5.5までの形式（ハッシュだけ）。読み込んだら Devices に移す
     public List<string>? TokenHashes { get; set; }
 
@@ -50,6 +53,8 @@ public sealed class AppSettings
         }
 
         settings.Devices ??= new();
+        settings.Phone ??= new();
+        settings.Phone.Normalize();
         if (settings.Port is < 1 or > 65535)
         {
             settings.Port = DefaultPort;
@@ -83,6 +88,30 @@ public sealed class AppSettings
             return false;
         }
     }
+
+    public PhoneSettings GetPhone()
+    {
+        lock (SyncRoot)
+        {
+            return Phone.Clone();
+        }
+    }
+
+    // 保存できたら保存した値を返す。失敗したら元に戻して null を返す
+    public PhoneSettings? SavePhone(PhoneSettings value)
+    {
+        lock (SyncRoot)
+        {
+            var old = Phone;
+            Phone = value.Clone();
+            if (Save())
+            {
+                return Phone.Clone();
+            }
+            Phone = old;
+            return null;
+        }
+    }
 }
 
 // 登録済みの端末（ブラウザ）。PCにはトークンのハッシュだけを保存する
@@ -95,4 +124,62 @@ public sealed class DeviceInfo
     // トレイのメニューに出す名前。例：「Samsung Internet（11/2 21:05 登録）」
     [JsonIgnore]
     public string Label => RegisteredAt is { } at ? $"{Name}（{at:M/d H:mm} 登録）" : Name;
+}
+
+// スマホの設定画面の設定（仕様8.9）。範囲はスマホ側の settings.js と合わせる
+public sealed class PhoneSettings
+{
+    private static readonly string[] Accents = { "mono", "sage", "terracotta", "amber", "indigo" };
+
+    public double Sensitivity { get; set; } = 2.0;
+    public double ScrollSpeed { get; set; } = 1.0;
+    public bool Vibrate { get; set; } = true;
+    public string Accent { get; set; } = "sage";
+
+    public PhoneSettings Clone()
+    {
+        return (PhoneSettings)MemberwiseClone();
+    }
+
+    // 範囲外の値を範囲内に収める（0.1刻み）
+    public void Normalize()
+    {
+        Sensitivity = Math.Round(Math.Clamp(Sensitivity, 1.0, 4.0), 1);
+        ScrollSpeed = Math.Round(Math.Clamp(ScrollSpeed, 0.5, 2.0), 1);
+        Accent = Accents.Contains(Accent) ? Accent : "sage";
+    }
+
+    // スマホから届いた values を読む。形が合わなければ null
+    public static PhoneSettings? FromJson(JsonElement values)
+    {
+        if (values.ValueKind != JsonValueKind.Object
+            || !values.TryGetProperty("sensitivity", out var sensitivity) || sensitivity.ValueKind != JsonValueKind.Number
+            || !values.TryGetProperty("scrollSpeed", out var scrollSpeed) || scrollSpeed.ValueKind != JsonValueKind.Number
+            || !values.TryGetProperty("vibrate", out var vibrate)
+            || vibrate.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+            || !values.TryGetProperty("accent", out var accent) || accent.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var result = new PhoneSettings
+        {
+            Sensitivity = sensitivity.GetDouble(),
+            ScrollSpeed = scrollSpeed.GetDouble(),
+            Vibrate = vibrate.GetBoolean(),
+            Accent = accent.GetString() ?? "",
+        };
+        result.Normalize();
+        return result;
+    }
+
+    // スマホに送るメッセージ（仕様6.3の settings）
+    public object ToMessage()
+    {
+        return new
+        {
+            type = "settings",
+            values = new { sensitivity = Sensitivity, scrollSpeed = ScrollSpeed, vibrate = Vibrate, accent = Accent },
+        };
+    }
 }

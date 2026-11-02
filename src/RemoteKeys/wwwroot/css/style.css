@@ -27,6 +27,25 @@
   }
 }
 
+/* アクセント色の候補（仕様8.9）。セージは上の初期値 */
+:root[data-accent="mono"] {
+  --accent: var(--fg);
+  --on-accent: var(--bg);
+}
+
+:root[data-accent="terracotta"] {
+  --accent: #C8714A;
+}
+
+:root[data-accent="amber"] {
+  --accent: #D4A24C;
+  --on-accent: #1a1a1a;
+}
+
+:root[data-accent="indigo"] {
+  --accent: #8A8FC9;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -64,6 +83,11 @@ body {
   color: var(--muted);
 }
 
+/* 右端のボタンを寄せる */
+#status-text {
+  margin-right: auto;
+}
+
 .dot {
   width: 8px;
   height: 8px;
@@ -76,7 +100,6 @@ body {
 }
 
 .topbar-button {
-  margin-left: auto;
   width: 40px;
   height: 28px;
   display: flex;
@@ -88,6 +111,11 @@ body {
 
 .topbar-button.off {
   color: var(--muted);
+}
+
+/* 設定を開いている間 */
+.topbar-button.selected {
+  color: var(--accent);
 }
 
 .topbar-button svg {
@@ -284,4 +312,145 @@ body.keyboard-hidden .toolbar {
 .key.toggle.on {
   background: var(--accent);
   color: var(--on-accent);
+}
+
+/* 設定画面（仕様8.9）。キーボードのパネルと同じ場所に、5行で並べる */
+.setting-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--key);
+  font-size: 14px;
+  touch-action: none;
+}
+
+/* 未接続のときは、登録の解除以外を操作できない */
+.setting-row.disabled {
+  opacity: 0.4;
+}
+
+.setting-label {
+  flex: 0 0 8em;
+}
+
+.setting-value {
+  flex: 0 0 3.5em;
+  text-align: right;
+  color: var(--muted);
+}
+
+/* スライダー。指で触りやすいよう、行の高さいっぱいを触れる範囲にする */
+.slider {
+  position: relative;
+  flex: 1;
+  align-self: stretch;
+}
+
+.slider::before,
+.slider-fill {
+  content: "";
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+}
+
+.slider::before {
+  left: 0;
+  right: 0;
+  background: var(--key-active);
+}
+
+.slider-fill {
+  left: 0;
+  background: var(--accent);
+}
+
+.slider-thumb {
+  position: absolute;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.swatches {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+}
+
+.swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.swatch.selected {
+  box-shadow: 0 0 0 2px var(--key), 0 0 0 4px var(--fg);
+}
+
+.swatch[data-accent="mono"] {
+  background: var(--fg);
+}
+
+.swatch[data-accent="sage"] {
+  background: #7A9E7E;
+}
+
+.swatch[data-accent="terracotta"] {
+  background: #C8714A;
+}
+
+.swatch[data-accent="amber"] {
+  background: #D4A24C;
+}
+
+.swatch[data-accent="indigo"] {
+  background: #8A8FC9;
+}
+
+.switch {
+  position: relative;
+  margin-left: auto;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--key-active);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+}
+
+.switch.on {
+  background: var(--accent);
+}
+
+.switch.on::after {
+  left: 21px;
+  background: var(--on-accent);
+}
+
+.setting-row.unpair {
+  justify-content: center;
+}
+
+/* 1回押して、もう一度押すのを待っている間 */
+.setting-row.unpair.armed {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }

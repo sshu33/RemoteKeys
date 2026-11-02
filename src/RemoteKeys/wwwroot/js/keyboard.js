@@ -1,5 +1,6 @@
 // File: src/RemoteKeys/wwwroot/js/keyboard.js
 import { MODIFIERS, SHIFT, createModifiers } from "./modifiers.js";
+import { vibrate } from "./settings.js";
 
 // PC側で長押しの連続入力を行うキー（仕様7.3）
 const REPEAT_KEYS = new Set([
@@ -8,7 +9,6 @@ const REPEAT_KEYS = new Set([
 const NUM_LOCK = "NumLock";
 const HOLD_INTERVAL_MS = 100;
 const SOLO_HOLD_MS = 500;
-const VIBRATE_MS = 10;
 
 function div(className, text) {
   const el = document.createElement("div");
@@ -17,11 +17,8 @@ function div(className, text) {
   return el;
 }
 
-function vibrate() {
-  if (navigator.vibrate) navigator.vibrate(VIBRATE_MS);
-}
-
-export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold }) {
+// onPanelChange(id)：表示するパネルが変わったとき。id は各パネルのID、または "settings"（設定画面）
+export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold, onPanelChange = () => {} }) {
   // 指（pointerId）ごとに、押しているキーを記録する
   const active = new Map();
   const modEls = [];
@@ -98,9 +95,11 @@ export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold })
     return el;
   }
 
+  // "settings" を渡すと、キーボードのパネルをすべて隠し、どのタブも選んでいない表示にする
   function showPanel(id) {
     for (const p of panels) p.el.hidden = p.id !== id;
     for (const t of tabs) t.el.classList.toggle("selected", t.id === id);
+    onPanelChange(id);
   }
 
   // cell は通常のキー、または NumLockで中身が変わるキー（fn／num）
@@ -267,5 +266,5 @@ export function createKeyboard({ toolbarEl, panelsEl, layouts, send, sendHold })
     mods.reset();
   }
 
-  return { reset, setNumLock, pressOnce, releaseOnce };
+  return { reset, setNumLock, pressOnce, releaseOnce, showPanel };
 }

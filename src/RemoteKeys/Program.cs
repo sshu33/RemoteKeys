@@ -41,7 +41,7 @@ public static class Program
         var queue = new InputQueue();
         var pairing = new PairingService(settings);
         var registry = new SessionRegistry();
-        var app = BuildWebApp(args, settings.Port, dev, queue, pairing, registry);
+        var app = BuildWebApp(args, settings, dev, queue, pairing, registry);
 
         try
         {
@@ -66,7 +66,7 @@ public static class Program
     }
 
     private static WebApplication BuildWebApp(
-        string[] args, int port, bool dev, InputQueue queue, PairingService pairing, SessionRegistry registry)
+        string[] args, AppSettings settings, bool dev, InputQueue queue, PairingService pairing, SessionRegistry registry)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -74,14 +74,14 @@ public static class Program
             ContentRootPath = AppContext.BaseDirectory,
         });
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+        builder.WebHost.UseUrls($"http://0.0.0.0:{settings.Port}");
 
         var app = builder.Build();
         var files = OpenWebFiles(dev);
         app.UseWebSockets();
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
         app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
-        WebSocketEndpoint.Map(app, queue, pairing, registry);
+        WebSocketEndpoint.Map(app, queue, pairing, registry, settings);
         return app;
     }
 

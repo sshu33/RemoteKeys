@@ -8,7 +8,8 @@ namespace RemoteKeys.Server;
 
 internal static class WebSocketEndpoint
 {
-    public static void Map(WebApplication app, InputQueue queue, PairingService pairing, SessionRegistry registry)
+    public static void Map(
+        WebApplication app, InputQueue queue, PairingService pairing, SessionRegistry registry, AppSettings settings)
     {
         var stopping = app.Lifetime.ApplicationStopping;
 
@@ -40,7 +41,7 @@ internal static class WebSocketEndpoint
 
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
-            var session = new ClientSession(socket, queue, pairing, registry, userAgent);
+            var session = new ClientSession(socket, queue, pairing, registry, settings, userAgent);
             await session.RunAsync(cts.Token);
         });
     }

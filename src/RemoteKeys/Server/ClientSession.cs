@@ -20,6 +20,7 @@ internal sealed class ClientSession
     private readonly InputQueue _queue;
     private readonly PairingService _pairing;
     private readonly SessionRegistry _registry;
+    private readonly AppSettings _settings;
     private readonly string _userAgent;
     private readonly InputState _state;
     private readonly InputMessageHandler _handler;
@@ -29,12 +30,15 @@ internal sealed class ClientSession
     private readonly CancellationTokenSource _kickCts = new();
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public ClientSession(WebSocket socket, InputQueue queue, PairingService pairing, SessionRegistry registry, string userAgent)
+    public ClientSession(
+        WebSocket socket, InputQueue queue, PairingService pairing, SessionRegistry registry,
+        AppSettings settings, string userAgent)
     {
         _socket = socket;
         _queue = queue;
         _pairing = pairing;
         _registry = registry;
+        _settings = settings;
         _userAgent = userAgent;
         _state = new InputState(queue);
         _handler = new InputMessageHandler(queue, _state);
@@ -142,6 +146,8 @@ internal sealed class ClientSession
                     }
                     Device = device;
                     await SendAsync(new { type = "welcome", name = Environment.MachineName });
+                    // 設定画面の設定（仕様8.9）。welcome の直後に送る
+                    await SendAsync(_settings.GetPhone().ToMessage());
                     return true;
                 }
                 if (type == "pair")
@@ -280,6 +286,11 @@ internal sealed class ClientSession
                 await SendAsync(new { type = "pong", t = JsonFields.GetLong(root, "t") ?? 0 });
                 return;
             }
+            if (type == "saveSettings")
+            {
+                await SaveSettingsAsync(root);
+                return;
+            }
 
             // 入力操作（key、hold、move、button、wheel、releaseAll）
             var error = _handler.Handle(type, root);
@@ -288,6 +299,29 @@ internal sealed class ClientSession
                 await SendErrorAsync(error);
             }
         }
+    }
+
+    // 設定画面の設定を保存し、保存した値を送り返す。入力操作ではないので待ち行列を通さない
+    // 保存に失敗したときは今の設定を送り、スマホの表示を元に戻す
+    private async Task SaveSettingsAsync(JsonElement root)
+    {
+        var values = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("values", out var v)
+            ? PhoneSettings.FromJson(v)
+            : null;
+        if (values is null)
+        {
+            await SendErrorAsync("invalid settings");
+            return;
+        }
+
+        var saved = _settings.SavePhone(values);
+        if (saved is null)
+        {
+            await SendErrorAsync("save failed");
+            await SendAsync(_settings.GetPhone().ToMessage());
+            return;
+        }
+        await SendAsync(saved.ToMessage());
     }
 
     private Task SendErrorAsync(string message)
